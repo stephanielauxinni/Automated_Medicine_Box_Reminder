@@ -1,0 +1,137 @@
+#include <LiquidCrystal.h>
+
+// Parallel LCD pins matching your exact Wokwi wiring
+LiquidCrystal lcd(A0, A1, A2, A3, A4, A5);
+
+// Pin assignments matching your diagram.json
+const int BTN_1X   = D2; // 1st green button: Once/day
+const int BTN_2X   = D3; // 2nd green button: Twice/day
+const int BTN_3X   = D4; // 3rd green button: Three/day
+const int BTN_STOP = D5; // 4th red button: Stop alarm
+const int BUZZER   = D6; // Orange wire -> Buzzer (bz1:2)
+const int LED_PIN  = D7; // Red LED (led1:A)
+
+// Specific 24-hour alarm times (0 to 23)
+const int MORNING_HOUR   = 8;  // 08:00 (Morning)
+const int AFTERNOON_HOUR = 14; // 14:00 (Afternoon)
+const int NIGHT_HOUR     = 20; // 20:00 (Night)
+
+int doseMode = 1;
+bool alarmActive = false;
+int lastTriggeredHour = -1;
+String activePeriod = "";
+
+// Fast simulation timer: 1000ms (1 second) = 1 simulated hour
+unsigned long lastTick = 0;
+int simHour = 0;
+
+void setup() {
+  pinMode(BTN_1X, INPUT_PULLUP);
+  pinMode(BTN_2X, INPUT_PULLUP);
+  pinMode(BTN_3X, INPUT_PULLUP);
+  pinMode(BTN_STOP, INPUT_PULLUP);
+  pinMode(BUZZER, OUTPUT);
+  pinMode(LED_PIN, OUTPUT);
+
+  lcd.begin(16, 2);
+  lcd.print("Med Reminder");
+  delay(1000);
+  lcd.clear();
+}
+
+void loop() {
+  // 1. Advance 1 simulated hour every 1 second (24 hours = 24 seconds)
+  if (millis() - lastTick >= 1000) {
+    lastTick = millis();
+    simHour++;
+    if (simHour >= 24) {
+      simHour = 0;
+      lastTriggeredHour = -1; // Reset for the new day
+    }
+  }
+
+  // 2. Select dosage frequency with buttons 1, 2, or 3
+  if (digitalRead(BTN_1X) == LOW) {
+    doseMode = 1;
+    lastTriggeredHour = -1;
+    delay(200);
+  } else if (digitalRead(BTN_2X) == LOW) {
+    doseMode = 2;
+    lastTriggeredHour = -1;
+    delay(200);
+  } else if (digitalRead(BTN_3X) == LOW) {
+    doseMode = 3;
+    lastTriggeredHour = -1;
+    delay(200);
+  }
+
+  // 3. Stop active alarm with button 4 (Red button)
+  if (digitalRead(BTN_STOP) == LOW && alarmActive) {
+    alarmActive = false;
+    noTone(BUZZER);
+    digitalWrite(LED_PIN, LOW);
+    lcd.clear();
+    delay(200);
+  }
+
+  // 4. Trigger buzzer and LED at the scheduled 24-hour mark
+  if (checkSchedule(simHour) && simHour != lastTriggeredHour) {
+    alarmActive = true;
+    lastTriggeredHour = simHour;
+  }
+
+  // 5. Display & Sound Output
+  if (alarmActive) {
+    lcd.setCursor(0, 0);
+    lcd.print(activePeriod);
+    lcd.setCursor(0, 1);
+    lcd.print("Press BTN4 stop ");
+
+    bool pulse = (millis() / 300) % 2;
+    digitalWrite(LED_PIN, pulse);
+    if (pulse) {
+      tone(BUZZER, 1000);
+    } else {
+      noTone(BUZZER);
+    }
+  } else {
+    // Top row: Live 24-hour clock
+    lcd.setCursor(0, 0);
+    lcd.print("Time: ");
+    printTwoDigits(simHour);
+    lcd.print(":00:00   ");
+
+    // Bottom row: Active schedule in 24-hour format
+    lcd.setCursor(0, 1);
+    if (doseMode == 1) {
+      lcd.print("1x: 08:00       ");
+    } else if (doseMode == 2) {
+      lcd.print("2x: 08:00, 14:00");
+    } else {
+      lcd.print("3x: 08, 14, 20h ");
+    }
+  }
+
+  delay(50);
+}
+
+bool checkSchedule(int h) {
+  if (h == MORNING_HOUR) {
+    activePeriod = "MORNING MEDS!   ";
+    return true;
+  }
+  if (doseMode >= 2 && h == AFTERNOON_HOUR) {
+    activePeriod = "AFTERNOON MEDS! ";
+    return true;
+  }
+  if (doseMode >= 3 && h == NIGHT_HOUR) {
+    activePeriod = "NIGHT MEDS!     ";
+    return true;
+  }
+  return false;
+}
+
+void printTwoDigits(int number) {
+  if (number < 10) lcd.print("0");
+  lcd.print(number);
+}
